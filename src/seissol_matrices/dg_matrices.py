@@ -28,6 +28,21 @@ def snap_zeros(tensor, tolerance=ZERO_TOLERANCE):
     return np.where(magnitude > tolerance * largest, tensor, 0.0)
 
 
+#: An entry at most this much of the largest one of an operator that a solve
+#: with a mass matrix gives is zero. Up to order 8 and material order 3, the
+#: solve leaves rounding below 1e-12 of the largest entry where such an operator
+#: vanishes (below 1e-14 for the Dubiner bases; the Bernstein mass matrix has a
+#: condition number of 2e4 at order 8), while its smallest entry that does not
+#: vanish is at least 1e-9 of it.
+SOLVE_ZERO_TOLERANCE = 1e-10
+
+
+def operator_solve(matrix, rhs):
+    """matrix^-1 rhs for an operator between polynomial spaces, with the entries
+    where it vanishes set to zero (SOLVE_ZERO_TOLERANCE)."""
+    return snap_zeros(np.linalg.solve(matrix, rhs), SOLVE_ZERO_TOLERANCE)
+
+
 def face_to_face_parametrisation(x, side):
     # implement Dumbser & Käser, 2006 Table 2 b)
     # chi = x[0,:]
@@ -260,18 +275,18 @@ class dg_generator:
         mass = self.mass_matrix()
         if matorder is None:
             stiffness = self.stiffness_matrix(dim)
-            return np.linalg.solve(mass, stiffness)
+            return operator_solve(mass, stiffness)
 
         stiffness = self.multilinear_form(
             False, [None, dim, None], order=[matorder, self.order, self.order]
         )
-        return base.material_index_last(np.linalg.solve(mass, stiffness))
+        return base.material_index_last(operator_solve(mass, stiffness))
 
     def kDivMT(self, dim, matorder=None):
         mass = self.mass_matrix()
         if matorder is None:
             stiffness = self.stiffness_matrix(dim)
-            return np.linalg.solve(mass, stiffness.T)
+            return operator_solve(mass, stiffness.T)
 
         # the material sits inside the derivative, so the weak form transpose
         # picks up the term in which the material basis is differentiated
@@ -282,7 +297,7 @@ class dg_generator:
             False, [None, None, dim], order=[matorder, self.order, self.order]
         )
         sT = differentiated_material + differentiated_basis
-        return base.material_index_last(np.linalg.solve(mass, sT))
+        return base.material_index_last(operator_solve(mass, sT))
 
     def face_to_face_parametrisation(self, x, side):
         return face_to_face_parametrisation(x, side)
@@ -307,7 +322,7 @@ class dg_generator:
     def rT(self, side):
         matrix = self.volume_times_face_mass_matrix(side)
         mass = self.face_generator.mass_matrix()
-        return np.linalg.solve(mass, matrix)
+        return operator_solve(mass, matrix)
 
     def canonical_rT(self, face, ranks):
         """
@@ -323,19 +338,19 @@ class dg_generator:
         volume = self.generator.eval_all(volume_to_face_parametrisation(local, face))
         face_values = self.face_generator.generator.eval_all(x)
         moments = (face_values * weights[:, None]).T @ volume
-        return np.linalg.solve(self.face_generator.mass_matrix(), moments)
+        return operator_solve(self.face_generator.mass_matrix(), moments)
 
     def canonical_rDivM(self, face, ranks):
         """M^-1 canonical_rT^T, which takes what a flux gives in the canonical frame
         of a face back into the cell, as rDivM does from the cell's own frame."""
-        return np.linalg.solve(self.mass_matrix(), self.canonical_rT(face, ranks).T)
+        return operator_solve(self.mass_matrix(), self.canonical_rT(face, ranks).T)
 
     def rDivM(self, side, matorder=None):
         assert self.dim == 3
         mass = self.mass_matrix()
         if matorder is None:
             matrix = self.rT(side).T
-            return np.linalg.solve(mass, matrix)
+            return operator_solve(mass, matrix)
 
         # the material is a field of the cell, read on the face like the basis
         prematrix = self.multilinear_form(
@@ -347,7 +362,7 @@ class dg_generator:
         )
         facemass = self.face_generator.mass_matrix()
         matrix = np.linalg.solve(facemass, prematrix).transpose((0, 2, 1))
-        return base.material_index_last(np.linalg.solve(mass, matrix))
+        return base.material_index_last(operator_solve(mass, matrix))
 
     def collocate_volume(self, points):
         return base.collocate(self.generator, points)
@@ -372,7 +387,7 @@ def basis_change(order, dim, source, target):
     phi_target = generator.generator.eval_all(points)
     phi_source = basis_functions.generator(source, dim, order).eval_all(points)
     moments = (phi_target * weights[:, None]).T @ phi_source
-    return np.linalg.solve(generator.mass_matrix(), moments)
+    return operator_solve(generator.mass_matrix(), moments)
 
 
 if __name__ == "__main__":
