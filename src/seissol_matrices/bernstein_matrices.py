@@ -4,13 +4,16 @@ in the sparse, exact form a kernel applies them in, instead of the dense
 matrices the generic generators give.
 
 A polynomial of degree m has the coefficients c_a, one per multi-index a of
-degree m in the order of basis_functions.bernstein_indices. All entries below are
-rational and stated exactly.
+degree m in the order of basis_functions.bernstein_indices, in which b and
+b + e_0 have the same position. All entries below are rational and stated
+exactly.
 
 - derivative: d / d_x_k maps degree m to m - 1 with
-  (D c)_b = m (c_(b + e_(k+1)) - c_(b + e_0)): two entries per row.
+  (D c)_b = m (c_(b + e_(k+1)) - c_(b + e_0)): two entries per row, the second
+  on the diagonal.
 - elevation: the same polynomial with the coefficients of degree m,
-  (E c)_a = sum_i a_i / m c_(a - e_i): up to dim + 1 entries per row.
+  (E c)_a = sum_i a_i / m c_(a - e_i): up to dim + 1 entries per row, the one
+  of a_0 on the diagonal.
 - trace: the coefficients of a face are the coefficients of the volume whose
   index at the opposite vertex is zero, a gather.
 - face_permutation: a reparametrisation of a face permutes the coefficients.

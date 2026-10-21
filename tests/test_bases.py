@@ -129,18 +129,19 @@ class test_bases(unittest.TestCase):
                     self.assertEqual(generator.index(generator.multi_index(i)), i)
 
     def test_bernstein_order(self):
-        # a_dim varies slowest, a_1 fastest; raising a_1 moves to the next index
+        # graded by a_1 + ... + a_dim, a_dim slowest within a grade; the indices of
+        # a degree lead those of every higher degree
         self.assertEqual(
             basis_functions.bernstein_indices(2, 2),
-            [(0, 0), (1, 0), (2, 0), (0, 1), (1, 1), (0, 2)],
+            [(0, 0), (1, 0), (0, 1), (2, 0), (1, 1), (0, 2)],
         )
-        indices = basis_functions.bernstein_indices(3, 3)
-        self.assertEqual(indices[:4], [(0, 0, 0), (1, 0, 0), (2, 0, 0), (3, 0, 0)])
-        self.assertEqual(indices[-1], (0, 0, 3))
-        positions = {a: i for i, a in enumerate(indices)}
-        for a in indices:
-            if sum(a) < 3:
-                self.assertEqual(positions[(a[0] + 1,) + a[1:]], positions[a] + 1)
+        for dim in (1, 2, 3):
+            for degree in range(1, 6):
+                lower = basis_functions.bernstein_indices(degree - 1, dim)
+                self.assertEqual(
+                    basis_functions.bernstein_indices(degree, dim)[: len(lower)],
+                    lower,
+                )
 
     def test_operators(self):
         # the DG matrices of every family do what they do for the Dubiner basis:
