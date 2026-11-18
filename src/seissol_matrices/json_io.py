@@ -1,12 +1,15 @@
-import numpy as np
+import itertools
 import json
+import lzma
 import os
 import re
-import itertools
+
+import numpy as np
 
 
 def read_json(filename):
-    with open(filename, "r") as f:
+    opener = lzma.open if filename.endswith(".xz") else open
+    with opener(filename, "rt") as f:
         lines = f.readlines()
     file_txt = " ".join([line for line in lines])
     return json.loads(file_txt)
@@ -30,6 +33,74 @@ def _entries(tensor):
         if np.abs(tensor[tuple(index)]) > 1e-14:
             entries.append([i + 1 for i in index] + [str(tensor[tuple(index)])])
     return entries
+
+
+#: The files with at most this many entries (some 10 MB of text) are compressed
+#: with the preset 6 of xz, the larger ones with the preset 1: xz -6 writes 1.2
+#: MB/s of a matrix file, xz -1 17 MB/s, for files some 15% larger.
+SMALL_FILE_ENTRIES = 1 << 18
+
+
+def open_text(filename, entries=0):
+    """A file to write text into, compressed with xz where its name ends with
+    .xz, with a preset by the number of entries it is to hold
+    (SMALL_FILE_ENTRIES)."""
+    if filename.endswith(".xz"):
+        preset = 6 if entries <= SMALL_FILE_ENTRIES else 1
+        return lzma.open(filename, "wt", preset=preset)
+    return open(filename, "w")
+
+
+def count_entries(tensors):
+    """The number of entries above 1e-14 of the tensors {name: array}, which the
+    files hold."""
+    return sum(
+        int(np.count_nonzero(np.abs(np.asarray(t, dtype=float)) > 1e-14))
+        for t in tensors.values()
+    )
+
+
+#: The entries formatted and written at a time.
+CHUNK = 1 << 16
+
+
+def _write_tensor(f, name, tensor):
+    """Writes one tensor as write_json lays it out, from its entries above 1e-14
+    (see _entries), in chunks of entries."""
+    tensor = np.asarray(tensor, dtype=float)
+    indices = np.nonzero(np.abs(tensor) > 1e-14)
+    values = tensor[indices]
+    shape = ", ".join(str(n) for n in tensor.shape)
+    f.write(f'  {{ "name": "{name}", "shape": [ {shape} ], "entries": ')
+    if values.size == 0:
+        f.write("[]\n  }")
+        return
+    f.write("[ ")
+    for start in range(0, values.size, CHUNK):
+        stop = min(start + CHUNK, values.size)
+        rows = np.column_stack([index[start:stop] + 1 for index in indices])
+        if start > 0:
+            f.write(", ")
+        f.write(
+            ", ".join(
+                "[ " + ", ".join(map(str, row)) + f', "{repr(value)}" ]'
+                for row, value in zip(rows.tolist(), values[start:stop].tolist())
+            )
+        )
+    f.write(" ]\n  }")
+
+
+def write_file(tensors, filename):
+    """Writes the tensors {name: array} as the only content of a file, in the
+    layout write_tensors gives a new file, in one pass and compressed with xz
+    where the name of the file ends with .xz."""
+    with open_text(filename, count_entries(tensors)) as f:
+        f.write("[\n")
+        for i, (name, tensor) in enumerate(tensors.items()):
+            if i > 0:
+                f.write(",\n")
+            _write_tensor(f, name, tensor)
+        f.write("\n]")
 
 
 def write_tensor(tensor, tensorname, filename):

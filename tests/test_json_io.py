@@ -37,6 +37,33 @@ class test_json_io(unittest.TestCase):
                     self.assertAlmostEqual(matrix[i, j], read_matrix[i, j])
         os.remove(filename)
 
+    def test_write_file(self):
+        # in one pass, the layout of a new file written tensor by tensor, plain or
+        # compressed
+        tensors = {
+            "A(0)": np.random.rand(4, 3) - 0.5,
+            "v": np.random.rand(5),
+            "vD": np.where(np.random.rand(2, 3, 4) < 0.5, 0.0, np.random.rand(2, 3, 4)),
+            "none": np.zeros((2, 2)),
+            "tiny": np.array([[1e-15, 1.0]]),
+        }
+        try:
+            for name, tensor in tensors.items():
+                json_io.write_tensor(tensor, name, "piecewise.json")
+            json_io.write_file(tensors, "once.json")
+            json_io.write_file(tensors, "once.json.xz")
+            with open("piecewise.json") as f, open("once.json") as g:
+                self.assertEqual(f.read(), g.read())
+            for name, tensor in tensors.items():
+                read = json_io.read_tensor(name, "once.json.xz")
+                np.testing.assert_array_equal(
+                    read, np.where(np.abs(tensor) > 1e-14, tensor, 0.0)
+                )
+        finally:
+            for filename in ("piecewise.json", "once.json", "once.json.xz"):
+                if os.path.exists(filename):
+                    os.remove(filename)
+
     def test_read_one_matrix(self):
         filename = "tests/test.json"
         original_name = "test"
