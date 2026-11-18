@@ -1,23 +1,19 @@
 #!/usr/bin/env python3
 
 import numpy as np
-import os
-from seissol_matrices import basis_functions, dg_matrices, json_io
-
-
-def parse_nodes(filename):
-    with open(filename) as f:
-        lines = [[float(e) for e in l.rstrip().split()] for l in f]
-        return np.array(lines)
+from seissol_matrices import basis_functions, dg_matrices, json_io, nodal_points
 
 
 class NodalBoundaryGenerator:
+    """The matrices of a boundary condition given at the nodal points of a face
+    (nodal_points.triangle of the degree of the scheme)."""
+
     def __init__(self, order, family="dubiner"):
         self.bf2_generator = basis_functions.generator(family, 2, order)
         self.dg2_generator = dg_matrices.dg_generator(order, d=2, family=family)
         self.dg3_generator = dg_matrices.dg_generator(order, d=3, family=family)
 
-        self.nodes = parse_nodes(f"{os.path.dirname(__file__)}/nodal/nodes_{order}.txt")
+        self.nodes = nodal_points.triangle(order - 1)
         self.vandermonde = self.generate_Vandermonde()
         self.mass_matrix_2d = self.dg2_generator.mass_matrix()
         self.rTs = [self.dg3_generator.rT(faceid) for faceid in range(4)]

@@ -1,21 +1,14 @@
 #!/usr/bin/env python3
 
 import numpy as np
-import os
 import quad_rules.Quadrature
 import quad_rules.SymmetricTet
-from seissol_matrices import basis_functions, dg_matrices, json_io
+from seissol_matrices import basis_functions, dg_matrices, json_io, nodal_points
 from seissol_matrices.plasticity import stroud
 
 UNIT_TETRAHEDRON = np.array(
     [[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]]
 )
-
-
-def parse_nodes(filename):
-    with open(filename) as f:
-        lines = [[float(e) for e in l.rstrip().split()] for l in f]
-        return np.array(lines)
 
 
 class PlasticityGenerator:
@@ -50,9 +43,7 @@ class PlasticityGenerator:
     def nodes(self, mode):
         assert mode in ["ip", "nb", "sq", "sq3"]
         if mode == "nb":
-            nodes = parse_nodes(
-                f"{os.path.dirname(__file__)}/plasticity/nb_{self.order}.txt"
-            )
+            nodes = nodal_points.tetrahedron(self.order - 1)
         else:
             nodes, _ = self.quadrature_rule(mode)
 
