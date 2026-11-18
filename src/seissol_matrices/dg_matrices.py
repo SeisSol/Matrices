@@ -431,6 +431,19 @@ class dg_generator:
         return base.collocate(self.generator, projected)
 
 
+def projection(target, source, family, direction=None, dim=3):
+    """
+    The matrix P with c_target = P c_source that takes the coefficients of a
+    polynomial in the basis of order `source` of a family, or those of its
+    derivative in a direction, into the basis of order `target`: the L2
+    projection M_target^-1 int phi_target (d / d_x_direction) phi_source, exact
+    where the basis of the target holds the polynomial.
+    """
+    generator = dg_generator(max(target, source), dim, family)
+    form = generator.multilinear_form(False, [None, direction], order=[target, source])
+    return operator_solve(dg_generator(target, dim, family).mass_matrix(), form)
+
+
 def basis_change(order, dim, source, target):
     """
     The matrix T with c_target = T c_source for the same polynomial of degree

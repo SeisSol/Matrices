@@ -2,17 +2,20 @@
 Writes the matrices SeisSol reads, as JSON files.
 
     python generate.py <mode> [materialorder] [--basis FAMILY] [--output-dir DIR]
-        [--orders 2-20]
+        [--orders 2-20] [--reference-dir DIR] [--compress]
 
-The modes vtk, ader, dr and hom write the matrices of the visualisation, of the
-ADER-DG kernels, of dynamic rupture and of the material projections; basis,
-faces, degrees and bernstein write what a basis other than the Dubiner one needs
-on top (see their functions). --basis selects the basis family
-(basis_functions.FAMILIES); the files of a family other than the Dubiner basis
-go into a directory named after it, unless --output-dir says otherwise. Every
-mode writes basis.json there, which states what the matrices of the family may
-be relied on for (basis_functions.describe). --orders selects some of the orders
-the generator has (ORDERS, and ORDER_LIMITS for a basis).
+The mode seissol writes the matrix directory of SeisSol for a basis
+(seissol_directory), from the points of the faults of a reference directory
+where it has them (--reference-dir, SeisSol's codegen/matrices), compressed with
+xz if asked (--compress). The modes vtk, ader, dr and hom write the matrices of
+the visualisation, of the ADER-DG kernels, of dynamic rupture and of the
+material projections; basis, faces, degrees and bernstein write what a basis
+other than the Dubiner one needs on top (see their functions). --basis selects
+the basis family (basis_functions.FAMILIES); the files of a family other than
+the Dubiner basis go into a directory named after it, unless --output-dir says
+otherwise. Every mode writes basis.json there, which states what the matrices
+of the family may be relied on for (basis_functions.describe). --orders selects
+some of the orders the generator has (ORDERS, and ORDER_LIMITS for a basis).
 """
 
 import argparse
@@ -22,7 +25,7 @@ import os
 import numpy as np
 
 from seissol_matrices import basis_functions, bernstein_matrices, json_io, quad_points
-from seissol_matrices import face_quadrature
+from seissol_matrices import face_quadrature, seissol_directory
 from seissol_matrices.dg_matrices import FACE_ORIENTATIONS, basis_change, dg_generator
 from seissol_matrices.dr_matrices import dr_generator
 from seissol_matrices.plasticity_matrices import PlasticityGenerator
@@ -291,16 +294,20 @@ def parse_orders(text):
 def main(arguments=None):
     global ORDERS
     parser = argparse.ArgumentParser(description=__doc__.strip().splitlines()[0])
-    parser.add_argument("mode", choices=sorted(MODES))
+    parser.add_argument("mode", choices=sorted(MODES) + ["seissol"])
     parser.add_argument("materialorder", nargs="?", type=int, default=None)
     parser.add_argument("--basis", default="dubiner", choices=basis_functions.FAMILIES)
     parser.add_argument("--output-dir", default=None)
     parser.add_argument("--orders", type=parse_orders, default=None)
+    parser.add_argument("--reference-dir", default=None)
+    parser.add_argument("--compress", action="store_true")
     args = parser.parse_args(arguments)
     if args.mode == "hom" and args.materialorder is None:
         parser.error("hom needs the material order")
     if args.mode == "bernstein" and args.basis != "bernstein":
         parser.error("bernstein needs --basis bernstein")
+    if args.mode != "seissol" and (args.reference_dir or args.compress):
+        parser.error("--reference-dir and --compress are options of seissol")
     supported = orders_of(args.basis)
     orders = supported if args.orders is None else args.orders
     if not set(orders) <= set(supported):
@@ -312,6 +319,16 @@ def main(arguments=None):
     if directory is None:
         directory = "." if args.basis == "dubiner" else args.basis
     os.makedirs(directory, exist_ok=True)
+    if args.mode == "seissol":
+        seissol_directory.write(
+            args.basis,
+            orders,
+            directory,
+            reference=args.reference_dir,
+            compress=args.compress,
+            log=lambda path, seconds: print(f"{path} ({seconds:.1f} s)", flush=True),
+        )
+        return
     output = lambda filename: os.path.join(directory, filename)
     with open(output("basis.json"), "w") as f:
         json.dump(basis_functions.describe(args.basis), f, indent=2)
