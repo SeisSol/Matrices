@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 
 import json
+import math
 import os
 import shutil
 import tempfile
@@ -118,12 +119,15 @@ class test_seissol_directory(unittest.TestCase):
             names(os.path.join(target, f"mass-{order}.json.xz"))[-1], "basisIntegrals"
         )
         for mode, extra in (("ip", True), ("sq", True), ("nb", False)):
-            found = names(
-                os.path.join(target, f"plasticity-{mode}-matrices-{order}.json.xz")
-            )
+            path = os.path.join(target, f"plasticity-{mode}-matrices-{order}.json.xz")
             self.assertEqual(
-                found[4:], ["vInvDegree(0)", "vInvDegree(1)"] if extra else []
+                names(path)[4:],
+                ["vInvDegree(0)", "vInvDegree(1)", "vWeights"] if extra else [],
             )
+            if extra:
+                self.assertAlmostEqual(
+                    json_io.read_tensor("vWeights", path).sum(), 1.0 / 6.0, delta=1e-15
+                )
         self.assertEqual(
             names(
                 os.path.join(target, "nodal", f"gravitational_energy_matrices_3.xml.xz")
@@ -179,6 +183,51 @@ class test_seissol_directory(unittest.TestCase):
         self.assertEqual(
             contents_of(os.path.join(reference, "equation-elastic.json")),
             b"[]\n",
+        )
+
+    def test_volume_points(self):
+        # the volume quadrature is ip up to order 8, qp above
+        for order, volume in ((8, "ip"), (9, "qp"), (20, "qp")):
+            found = [
+                name
+                for name, *_ in seissol_directory.files(order, "dubiner")
+                if name.startswith("plasticity-")
+            ]
+            self.assertEqual(
+                found,
+                [
+                    f"plasticity-{mode}-matrices-{order}.json"
+                    for mode in ("ip", "nb", "sq", "qp")
+                    if mode in ("nb", "sq", volume)
+                ],
+            )
+
+    def test_volume_rule(self):
+        # qp is exact for the square of a polynomial of the degree of the order,
+        # with positive weights at interior points
+        order = 9
+        tensors = seissol_directory.plasticity(order, "dubiner", "qp")
+        points, weights = tensors["vNodes"], tensors["vWeights"]
+        self.assertEqual(len(weights), 352)
+        self.assertTrue((weights > 0).all())
+        barycentric = np.column_stack([1 - points.sum(axis=1), points])
+        self.assertTrue((barycentric > 0).all())
+        monomials = [(a, b, 2 * order - a - b) for a in range(4) for b in range(4)]
+        for a, b, c in monomials:
+            # the integral of x^a y^b z^c over the unit tetrahedron
+            exact = (
+                math.factorial(a)
+                * math.factorial(b)
+                * math.factorial(c)
+                / math.factorial(a + b + c + 3)
+            )
+            value = weights @ (
+                points[:, 0] ** a * points[:, 1] ** b * points[:, 2] ** c
+            )
+            self.assertAlmostEqual(value / exact, 1.0, delta=1e-12)
+        # the projection from the points
+        np.testing.assert_allclose(
+            tensors["vInv"] @ tensors["v"], np.eye(tensors["v"].shape[1]), atol=1e-12
         )
 
     def test_rules_of_an_order(self):

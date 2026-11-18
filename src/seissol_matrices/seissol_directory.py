@@ -32,9 +32,11 @@ face-sq-matrices-N.json
     faceQuadPoints, faceQuadWeights, V2mToFaceQuad, VFaceQuadTo2m,
     V3mToFaceQuad(f) of the symmetric rule of the faces (face_quadrature).
 plasticity-<set>-matrices-N.json
-    vNodes, v, vD, vInv for the point sets ip, nb and sq (plasticity_matrices),
-    and beyond the Dubiner basis the projections onto the lower degrees m
-    (vInvDegree(m), 0 to N - 2) for ip and sq.
+    vNodes, v, vD, vInv for the point sets of the order (point_sets: nb, sq,
+    and ip up to order 8 or qp above, plasticity_matrices), beyond the Dubiner
+    basis the projections onto the lower degrees m (vInvDegree(m), 0 to N - 2)
+    for the rules among them, and the weights of the rules on the unit
+    tetrahedron (vWeights, summing to 1/6).
 nodal/nodalBoundary_matrices_N.json
     V2mTo2n, MV2nTo2m, V2nTo2m, nodes2D, V3mTo2nFace(f) (nodal_boundary).
 nodal/gravitational_energy_matrices_N.xml
@@ -79,13 +81,30 @@ from seissol_matrices.stp_matrices import stp_generator
 DR_RULES = ("stroud", "dunavant", "symmetric")
 
 #: The point sets of the plasticity and of the material (PLASTICITY_METHOD, and
-#: the points a material is sampled at).
-POINT_SETS = ("ip", "nb", "sq")
+#: the points a material is sampled at), and of the volume quadrature (the
+#: initial condition, the error of an analysis, the energies): ip or qp.
+POINT_SETS = ("ip", "nb", "sq", "qp")
+
+#: The orders whose volume quadrature is the point set ip, Stroud's conical
+#: product of order + 1 points per direction, exact up to degree 2 order + 1.
+#: Above, it is qp, the symmetric rule of degree 2 order, which is exact for
+#: the square of the leading part of an error as well: 1331 against 469 points
+#: at order 10, 2197 against 756 at order 12, 9261 against 3815 at order 20,
+#: where the basis and the projection at ip would take 0.85 GB compressed and
+#: two dense tensors of 114 MB each in the generated code.
+STROUD_ORDERS = range(2, 9)
 
 #: The files of the directory of the Dubiner basis that do not depend on the
 #: basis and that are not computed here: the matrices of the equations and the
 #: directions an anisotropic material is sampled in.
 SHARED_FILES = ("equation-*.json", "sampling_directions.json")
+
+
+def point_sets(order):
+    """The point sets of an order: nb and sq, and ip up to order 8 or qp above
+    (STROUD_ORDERS)."""
+    volume = "ip" if order in STROUD_ORDERS else "qp"
+    return tuple(mode for mode in POINT_SETS if mode in ("nb", "sq", volume))
 
 
 class given_rule(quad_points.quadrature):
@@ -197,6 +216,8 @@ def plasticity(order, family, mode):
             tensors[f"vInvDegree({degree})"] = generator.generate_Vandermonde_inv(
                 mode, degree
             )
+    if mode != "nb":
+        _, tensors["vWeights"] = generator.quadrature_rule(mode)
     return tensors
 
 
@@ -294,7 +315,7 @@ def files(order, family, reference=None, dr_rules=DR_RULES):
         json_io.write_file,
         lambda: face_quadrature(order, family),
     )
-    for mode in POINT_SETS:
+    for mode in point_sets(order):
         yield (
             f"plasticity-{mode}-matrices-{order}.json",
             json_io.write_file,

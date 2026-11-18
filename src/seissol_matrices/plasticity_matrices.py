@@ -35,19 +35,25 @@ class PlasticityGenerator:
              3 * (order - 1), so that the projection of a source quadratic in the
              state is exact, and at least up to the degree of ip, 2 * order + 1,
              which is the higher one below order 4
+        qp:  the same for the square of a polynomial of degree order, i.e. up to
+             degree 2 * order: the error of the scheme leads with such a
+             polynomial, so that the norm of an error is exact for its leading
+             part, and a projection exact up to degree order + 1
         """
-        assert mode in ["ip", "sq", "sq3"]
+        assert mode in ["ip", "sq", "sq3", "qp"]
         if mode == "ip":
             return stroud.stroud(self.order + 1)
         if mode == "sq":
             degree = 2 * (self.order - 1)
+        elif mode == "qp":
+            degree = 2 * self.order
         else:
             degree = max(3 * (self.order - 1), 2 * self.order + 1)
         points, weights = quad_rules.SymmetricTet.SymmetricTet().find_best_rule(degree)
         return quad_rules.Quadrature.transform(points, weights, UNIT_TETRAHEDRON)
 
     def nodes(self, mode):
-        assert mode in ["ip", "nb", "sq", "sq3"]
+        assert mode in ["ip", "nb", "sq", "sq3", "qp"]
         if mode == "nb":
             nodes = nodal_points.tetrahedron(self.order - 1)
         else:

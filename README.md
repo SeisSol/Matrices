@@ -58,7 +58,10 @@ the basis and are not computed here, the matrices of the equations and the sampl
 with the orders above 8 only. `tools/compare_matrix_directories.py` compares two such directories file
 by file: written for the orders 2 to 8, the three bases have the tensors of SeisSol's files, with the same zeros
 and values within 1e-13 (the Bernstein basis within 2e-11, the rounding of its files there), apart from tensors
-SeisSol does not read.
+SeisSol does not read. The volume quadrature (the initial condition, the error of an analysis, the energies) is the
+point set `ip`, Stroud's conical product with order + 1 points per direction, up to order 8, and above the point
+set `qp`, the symmetric rule of degree 2 order, with 469 points at order 10 against 1331
+(`seissol_directory.point_sets`); the rules among the point sets carry their weights (`vWeights`).
 
 The generator writes the orders 2 to 20 in every basis. The mass matrices of the Bernstein basis have condition
 numbers up to 2.5e11 (order 20), so its operators come exactly from `seissol_matrices/bernstein_exact.py`:
