@@ -3,7 +3,13 @@
 import numpy as np
 import quad_rules.Quadrature
 import quad_rules.SymmetricTet
-from seissol_matrices import basis_functions, dg_matrices, json_io, nodal_points
+from seissol_matrices import (
+    basis_functions,
+    bernstein_exact,
+    dg_matrices,
+    json_io,
+    nodal_points,
+)
 from seissol_matrices.plasticity import stroud
 
 UNIT_TETRAHEDRON = np.array(
@@ -72,18 +78,27 @@ class PlasticityGenerator:
         """
         scheme = degree is None or degree == self.order - 1
         vandermonde = self.generate_Vandermonde(mode, degree)
+        exact = self.dg3_generator.exact()
         if mode == "nb":
             if not scheme:
                 raise ValueError(
                     "the nodal points are unisolvent for the degree of the scheme alone"
                 )
-            return np.linalg.solve(vandermonde, np.eye(vandermonde.shape[0]))
+            identity = np.eye(vandermonde.shape[0])
+            if exact:
+                return bernstein_exact.solve(vandermonde, identity)
+            return np.linalg.solve(vandermonde, identity)
+        _, weights = self.quadrature_rule(mode)
+        moments = vandermonde.T * weights[None, :]
+        if exact:
+            return bernstein_exact.apply_inverse_mass(
+                self.order - 1 if scheme else degree, 3, moments
+            )
         if scheme:
             mass = self.dg3_generator.mass_matrix()
         else:
             mass = dg_matrices.dg_generator(degree + 1, 3, self.family).mass_matrix()
-        _, weights = self.quadrature_rule(mode)
-        return np.linalg.solve(mass, vandermonde.T * weights[None, :])
+        return np.linalg.solve(mass, moments)
 
 
 if __name__ == "__main__":

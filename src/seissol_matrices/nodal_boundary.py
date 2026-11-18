@@ -1,7 +1,13 @@
 #!/usr/bin/env python3
 
 import numpy as np
-from seissol_matrices import basis_functions, dg_matrices, json_io, nodal_points
+from seissol_matrices import (
+    basis_functions,
+    bernstein_exact,
+    dg_matrices,
+    json_io,
+    nodal_points,
+)
 
 
 class NodalBoundaryGenerator:
@@ -27,9 +33,20 @@ class NodalBoundaryGenerator:
         return self.vandermonde
 
     def generate_V2nTo2m(self):
+        if self.dg2_generator.exact():
+            m = self.dg2_generator.degree()
+            return bernstein_exact.solve(
+                self.vandermonde,
+                np.eye(self.vandermonde.shape[0]),
+                left=bernstein_exact.mass(m, m, 2),
+            )
         return self.mass_matrix_2d @ np.linalg.inv(self.vandermonde)
 
     def generate_MV2nTo2m(self):
+        if self.dg2_generator.exact():
+            return bernstein_exact.solve(
+                self.vandermonde, np.eye(self.vandermonde.shape[0])
+            )
         return np.linalg.inv(self.vandermonde)
 
     def generate_V3mTo2nFace(self, faceid):

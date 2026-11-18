@@ -11,7 +11,7 @@ from quad_rules.ConicalProduct import ConicalProduct
 
 from seissol_matrices import base
 
-from seissol_matrices import basis_functions
+from seissol_matrices import basis_functions, bernstein_exact
 
 
 #: An integral at most this much of the integral of the absolute value of its
@@ -23,6 +23,14 @@ from seissol_matrices import basis_functions
 #: is no measure: the integrals of the Dubiner basis span 16 orders of magnitude
 #: at order 20, while the rounding of each scales with its own integrand.
 ZERO_TOLERANCE = 1e-13
+
+
+#: The highest order up to which an operator of the Bernstein basis may be solved
+#: with its mass matrix in double, where bernstein_exact does not give it: the
+#: forms with a material basis. The mass matrix has a condition number of 2.9e5
+#: at order 10, where such an operator holds to 1e-10 and vanishes where the
+#: exact one does; at order 12 neither holds.
+BERNSTEIN_DOUBLE_LIMIT = 10
 
 
 def integrate(subscripts, weights, *factors):
@@ -225,6 +233,24 @@ class dg_generator:
 
         self.nodes, self.weights = self.get_quadrature_rule(2 * self.order)
 
+    def exact(self):
+        """Whether the operators between polynomial spaces come from
+        bernstein_exact: those of the Bernstein basis on the tetrahedron and on
+        the triangle."""
+        return self.family == "bernstein" and self.dim in (2, 3)
+
+    def degree(self):
+        return self.order - 1
+
+    def solved_in_double(self):
+        """Raises where an operator solved with the mass matrix in double does not
+        hold (BERNSTEIN_DOUBLE_LIMIT)."""
+        if self.family == "bernstein" and self.order > BERNSTEIN_DOUBLE_LIMIT:
+            raise ValueError(
+                "the forms of the Bernstein basis with a material basis hold up to "
+                f"order {BERNSTEIN_DOUBLE_LIMIT}, not {self.order}"
+            )
+
     def get_quadrature_rule(self, order):
         n, w = self.quadrule_finder(order)
 
@@ -308,27 +334,46 @@ class dg_generator:
         """The integrals of the basis functions over the reference element. In an
         orthogonal basis whose first function is constant they vanish but for the
         first one; in other bases every coefficient adds to the mean of the cell."""
+        if self.exact():
+            return bernstein_exact.integrals(self.degree(), self.dim)
         return self.multilinear_form(False, [None], order=[self.order])
 
     def mass_matrix(self):
         if not np.any(self.M == None):
             return self.M
 
-        self.M = self.multilinear_form(False, [None, None])
+        if self.exact():
+            m = self.degree()
+            self.M = bernstein_exact.to_numpy(bernstein_exact.mass(m, m, self.dim))
+        else:
+            self.M = self.multilinear_form(False, [None, None])
         return self.M
 
     def stiffness_matrix(self, dim):
         if not np.any(self.K[dim] == None):
             return self.K[dim]
 
-        self.K[dim] = self.multilinear_form(False, [dim, None])
+        if self.exact():
+            self.K[dim] = bernstein_exact.to_numpy(
+                bernstein_exact.stiffness(self.degree(), self.dim, dim)
+            )
+        else:
+            self.K[dim] = self.multilinear_form(False, [dim, None])
         return self.K[dim]
 
     def kDivM(self, dim, matorder=None):
+        if matorder is None and self.exact():
+            m = self.degree()
+            return bernstein_exact.to_numpy(
+                bernstein_exact.inverse_mass(m, 3)
+                * bernstein_exact.stiffness(m, 3, dim)
+            )
         mass = self.mass_matrix()
         if matorder is None:
             stiffness = self.stiffness_matrix(dim)
             return operator_solve(mass, stiffness)
+
+        self.solved_in_double()
 
         stiffness = self.multilinear_form(
             False, [None, dim, None], order=[matorder, self.order, self.order]
@@ -336,10 +381,18 @@ class dg_generator:
         return base.material_index_last(operator_solve(mass, stiffness))
 
     def kDivMT(self, dim, matorder=None):
+        if matorder is None and self.exact():
+            # M^-1 K^T is the derivative, raised back into the degree
+            m = self.degree()
+            return bernstein_exact.to_numpy(
+                bernstein_exact.elevation(m, 3) * bernstein_exact.derivative(m, 3, dim)
+            )
         mass = self.mass_matrix()
         if matorder is None:
             stiffness = self.stiffness_matrix(dim)
             return operator_solve(mass, stiffness.T)
+
+        self.solved_in_double()
 
         # the material sits inside the derivative, so the weak form transpose
         # picks up the term in which the material basis is differentiated
@@ -363,6 +416,12 @@ class dg_generator:
         return self.multilinear_form(True, [None, None], side=[None, side], dim=[2, 2])
 
     def fP(self, side):
+        if self.exact():
+            m = self.degree()
+            return bernstein_exact.to_numpy(
+                bernstein_exact.mass(m, m, 2)
+                * bernstein_exact.face_permutation(m, side)
+            )
         return self.face_times_face_mass_matrix(side)
 
     def volume_to_face_parametrisation(self, x, side):
@@ -373,9 +432,16 @@ class dg_generator:
         return self.multilinear_form(True, [None, None], side=[None, side], dim=[2, 3])
 
     def fMrT(self, side):
+        if self.exact():
+            m = self.degree()
+            return bernstein_exact.to_numpy(
+                bernstein_exact.mass(m, m, 2) * bernstein_exact.trace(m, side)
+            )
         return self.volume_times_face_mass_matrix(side)
 
     def rT(self, side):
+        if self.exact():
+            return bernstein_exact.to_numpy(bernstein_exact.trace(self.degree(), side))
         matrix = self.volume_times_face_mass_matrix(side)
         mass = self.face_generator.mass_matrix()
         return operator_solve(mass, matrix)
@@ -388,6 +454,10 @@ class dg_generator:
         orientation `ranks` reads its trace there with this matrix.
         """
         assert self.dim == 3
+        if self.exact():
+            return bernstein_exact.to_numpy(
+                bernstein_exact.trace(self.degree(), face, ranks)
+            )
         nodes, weights = self.face_generator.get_quadrature_rule(2 * self.order)
         x = nodes.T
         local = canonical_to_face_parametrisation(x, ranks)
@@ -399,14 +469,28 @@ class dg_generator:
     def canonical_rDivM(self, face, ranks):
         """M^-1 canonical_rT^T, which takes what a flux gives in the canonical frame
         of a face back into the cell, as rDivM does from the cell's own frame."""
+        if self.exact():
+            m = self.degree()
+            return bernstein_exact.to_numpy(
+                bernstein_exact.inverse_mass(m, 3)
+                * bernstein_exact.trace(m, face, ranks).transpose()
+            )
         return operator_solve(self.mass_matrix(), self.canonical_rT(face, ranks).T)
 
     def rDivM(self, side, matorder=None):
         assert self.dim == 3
+        if matorder is None and self.exact():
+            m = self.degree()
+            return bernstein_exact.to_numpy(
+                bernstein_exact.inverse_mass(m, 3)
+                * bernstein_exact.trace(m, side).transpose()
+            )
         mass = self.mass_matrix()
         if matorder is None:
             matrix = self.rT(side).T
             return operator_solve(mass, matrix)
+
+        self.solved_in_double()
 
         # the material is a field of the cell, read on the face like the basis
         prematrix = self.multilinear_form(
@@ -439,6 +523,10 @@ def projection(target, source, family, direction=None, dim=3):
     projection M_target^-1 int phi_target (d / d_x_direction) phi_source, exact
     where the basis of the target holds the polynomial.
     """
+    if family == "bernstein" and dim in (2, 3):
+        return bernstein_exact.to_numpy(
+            bernstein_exact.projection(target - 1, source - 1, dim, direction)
+        )
     generator = dg_generator(max(target, source), dim, family)
     form = generator.multilinear_form(False, [None, direction], order=[target, source])
     return operator_solve(dg_generator(target, dim, family).mass_matrix(), form)
@@ -448,8 +536,14 @@ def basis_change(order, dim, source, target):
     """
     The matrix T with c_target = T c_source for the same polynomial of degree
     order - 1 on the reference element of the dimension, in the basis families
-    source and target: M_target^-1 int phi_target phi_source.
+    source and target: M_target^-1 int phi_target phi_source. Into the Bernstein
+    basis, it is the inverse of the change out of it, solved in the arithmetic
+    of bernstein_exact, since its mass matrix would amplify the rounding of the
+    integrals.
     """
+    if target == "bernstein" and source != target:
+        backwards = basis_change(order, dim, target, source)
+        return bernstein_exact.solve(backwards, np.eye(backwards.shape[0]))
     generator = dg_generator(order, dim, target)
     nodes, weights = generator.get_quadrature_rule(2 * order)
     points = nodes.T

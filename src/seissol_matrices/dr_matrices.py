@@ -3,6 +3,7 @@
 import numpy as np
 from seissol_matrices import base
 from seissol_matrices import basis_functions
+from seissol_matrices import bernstein_exact
 from seissol_matrices import dg_matrices
 from seissol_matrices import quad_points
 
@@ -74,8 +75,14 @@ class dr_generator:
 
     def V3mTo2nTWDivM(self, a, b, matorder=None):
         matrix = self.V3mTo2n(a, b, matorder)
-        mass = self.dg3_generator.mass_matrix()
         weights = self.quadrule.weights()
+        if self.dg3_generator.exact():
+            if matorder is None:
+                return bernstein_exact.apply_inverse_mass(
+                    self.order - 1, 3, matrix.T * weights[None, :]
+                )
+            self.dg3_generator.solved_in_double()
+        mass = self.dg3_generator.mass_matrix()
         n = weights.shape[0]
         W = np.eye(n)
         for i in range(n):
@@ -99,6 +106,8 @@ class dr_generator:
         points = self.quadrule.points()
         weights = self.quadrule.weights()
         E = self.bf2_generator.eval_all(points.T).T * weights[None, :]
+        if self.dg2_generator.exact():
+            return bernstein_exact.apply_inverse_mass(self.order - 1, 2, E)
         mass = self.dg2_generator.mass_matrix()
         return np.linalg.solve(mass, E)
 

@@ -166,9 +166,8 @@ class test_generate_seissol(unittest.TestCase):
             )
             self.assertTrue(os.path.exists(os.path.join(directory, "aderdg-2.xml.xz")))
             self.assertFalse(os.path.exists(os.path.join(directory, "aderdg-3.xml.xz")))
-            # the Bernstein basis ends at order 10; options of seissol alone
+            # orders up to 20; options of seissol alone
             for arguments in (
-                ["seissol", "--basis", "bernstein", "--orders", "11"],
                 ["seissol", "--orders", "21"],
                 ["ader", "--compress"],
             ):
