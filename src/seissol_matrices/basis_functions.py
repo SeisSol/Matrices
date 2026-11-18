@@ -430,14 +430,22 @@ def bernstein_indices(degree, dim):
     return [a for total in range(degree + 1) for a in exactly(total, dim)]
 
 
+#: A barycentric coordinate at most this far from zero is zero: the rounding of
+#: 1 - x_1 - ... - x_dim for a point on a face (four units in the last place of 1).
+BARYCENTRIC_ROUNDING = 4 * np.finfo(float).eps
+
+
 def barycentric(x, dim):
     """The barycentric coordinates (l_0, ..., l_dim) of the points x on the
-    reference element, l_k = x[k - 1] for k > 0."""
+    reference element, l_k = x[k - 1] for k > 0, with those within rounding of
+    zero set to zero (BARYCENTRIC_ROUNDING), so that a Bernstein polynomial that
+    vanishes on a face vanishes at the points given there."""
     if dim == 1:
         coordinates = [np.asarray(x, dtype=float)]
     else:
         coordinates = [np.asarray(x[k], dtype=float) for k in range(dim)]
-    return [1.0 - sum(coordinates)] + coordinates
+    lam = [1.0 - sum(coordinates)] + coordinates
+    return [np.where(np.abs(l) > BARYCENTRIC_ROUNDING, l, 0.0) for l in lam]
 
 
 class BernsteinGenerator(BasisFunctionGenerator):

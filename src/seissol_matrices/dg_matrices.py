@@ -14,14 +14,38 @@ from seissol_matrices import base
 from seissol_matrices import basis_functions
 
 
-#: An integral at most this much of the largest one of its form vanishes. The
-#: quadrature leaves rounding of a few 1e-16 of the largest entry where an
-#: integral is zero, while the smallest integral that is not, at order 8, is
-#: about 3e-9 of it.
-ZERO_TOLERANCE = 1e-12
+#: An integral at most this much of the integral of the absolute value of its
+#: integrand vanishes. The rounding of the quadrature and of the basis stays
+#: below 3e-14 of that integral up to order 20 (two exact rules with different
+#: points agree to that), while an integral that does not vanish is above 1e-13
+#: of it (at order 20, from cancellation in the integrand of the derivatives of
+#: the Dubiner basis; above 1e-8 up to order 8). The largest integral of a form
+#: is no measure: the integrals of the Dubiner basis span 16 orders of magnitude
+#: at order 20, while the rounding of each scales with its own integrand.
+ZERO_TOLERANCE = 1e-13
 
 
-def snap_zeros(tensor, tolerance=ZERO_TOLERANCE):
+def integrate(subscripts, weights, *factors):
+    """The integrals einsum(subscripts, weights, *factors) of a quadrature rule
+    and the integrals of the absolute values of the integrands, which bound the
+    rounding of each (see vanish)."""
+    integrals = np.einsum(subscripts, weights, *factors, optimize=True)
+    bound = np.einsum(
+        subscripts,
+        np.abs(weights),
+        *[np.abs(factor) for factor in factors],
+        optimize=True,
+    )
+    return integrals, bound
+
+
+def vanish(integrals, bound, tolerance=ZERO_TOLERANCE):
+    """The integrals with the ones of at most `tolerance` times their bound (the
+    integral of the absolute value of their integrand) set to zero."""
+    return np.where(np.abs(integrals) > tolerance * bound, integrals, 0.0)
+
+
+def snap_zeros(tensor, tolerance):
     """The tensor with every entry of at most `tolerance` times its largest
     entry set to zero."""
     magnitude = np.abs(tensor)
@@ -30,17 +54,24 @@ def snap_zeros(tensor, tolerance=ZERO_TOLERANCE):
 
 
 #: An entry at most this much of the largest one of an operator that a solve
-#: with a mass matrix gives is zero. Up to order 8 and material order 3, the
-#: solve leaves rounding below 1e-12 of the largest entry where such an operator
-#: vanishes (below 1e-14 for the Dubiner bases; the Bernstein mass matrix has a
-#: condition number of 2e4 at order 8), while its smallest entry that does not
-#: vanish is at least 1e-9 of it.
+#: with a dense mass matrix gives is zero. Up to order 8 and material order 3,
+#: the solve leaves rounding below 1e-12 of the largest entry where such an
+#: operator vanishes (the Bernstein mass matrix has a condition number of 2e4 at
+#: order 8), while its smallest entry that does not vanish is at least 1e-9 of
+#: it.
 SOLVE_ZERO_TOLERANCE = 1e-10
 
 
 def operator_solve(matrix, rhs):
-    """matrix^-1 rhs for an operator between polynomial spaces, with the entries
-    where it vanishes set to zero (SOLVE_ZERO_TOLERANCE)."""
+    """matrix^-1 rhs for an operator between polynomial spaces (along the axis
+    before the last one of rhs). A diagonal mass matrix divides each row, so that
+    the operator vanishes exactly where rhs does; after a solve with a dense one,
+    the entries where the operator vanishes are set to zero
+    (SOLVE_ZERO_TOLERANCE)."""
+    diagonal = np.diag(matrix)
+    if np.all(matrix == np.diag(diagonal)):
+        rhs = np.asarray(rhs)
+        return rhs / (diagonal if rhs.ndim == 1 else diagonal[:, None])
     return snap_zeros(np.linalg.solve(matrix, rhs), SOLVE_ZERO_TOLERANCE)
 
 
@@ -200,6 +231,11 @@ class dg_generator:
         return quad_rules.Quadrature.transform(n, w, self.geometry)
 
     def multilinear_form(self, face, der, order=None, dim=None, side=None):
+        """The form of form_and_bound, with the integrals that vanish set to zero
+        (see vanish)."""
+        return vanish(*self.form_and_bound(face, der, order, dim, side))
+
+    def form_and_bound(self, face, der, order=None, dim=None, side=None):
         """
         Given an array der, we compute a tensor V[i...] of dimension
         len(der) defined by (given in C++ parameter pack notation)
@@ -216,6 +252,9 @@ class dg_generator:
         Moreover, we can opt to take a projected face basis instead of a volume basis via the
         side argument. If an entry is a negative number there, we assume a non-rotated face,
         otherwise the respective face side. If an entry is None, then we assume the respective volume term.
+
+        Returns V and the integrals of the absolute values of its integrands, which
+        bound its rounding (see integrate).
         """
 
         # we only support a first derivative at the moment
@@ -263,7 +302,7 @@ class dg_generator:
         ]
         letters = "abcdefghijklmnop"[: len(factors)]
         subscripts = "q," + ",".join(f"q{a}" for a in letters) + "->" + letters
-        return snap_zeros(np.einsum(subscripts, weights, *factors, optimize=True))
+        return integrate(subscripts, weights, *factors)
 
     def basis_integrals(self):
         """The integrals of the basis functions over the reference element. In an
@@ -304,13 +343,16 @@ class dg_generator:
 
         # the material sits inside the derivative, so the weak form transpose
         # picks up the term in which the material basis is differentiated
-        differentiated_material = self.multilinear_form(
+        differentiated_material, material_bound = self.form_and_bound(
             False, [dim, None, None], order=[matorder, self.order, self.order]
         )
-        differentiated_basis = self.multilinear_form(
+        differentiated_basis, basis_bound = self.form_and_bound(
             False, [None, None, dim], order=[matorder, self.order, self.order]
         )
-        sT = differentiated_material + differentiated_basis
+        sT = vanish(
+            differentiated_material + differentiated_basis,
+            material_bound + basis_bound,
+        )
         return base.material_index_last(operator_solve(mass, sT))
 
     def face_to_face_parametrisation(self, x, side):
@@ -351,7 +393,7 @@ class dg_generator:
         local = canonical_to_face_parametrisation(x, ranks)
         volume = self.generator.eval_all(volume_to_face_parametrisation(local, face))
         face_values = self.face_generator.generator.eval_all(x)
-        moments = (face_values * weights[:, None]).T @ volume
+        moments = vanish(*integrate("q,qa,qb->ab", weights, face_values, volume))
         return operator_solve(self.face_generator.mass_matrix(), moments)
 
     def canonical_rDivM(self, face, ranks):
@@ -400,7 +442,7 @@ def basis_change(order, dim, source, target):
     points = nodes.T
     phi_target = generator.generator.eval_all(points)
     phi_source = basis_functions.generator(source, dim, order).eval_all(points)
-    moments = (phi_target * weights[:, None]).T @ phi_source
+    moments = vanish(*integrate("q,qa,qb->ab", weights, phi_target, phi_source))
     return operator_solve(generator.mass_matrix(), moments)
 
 
