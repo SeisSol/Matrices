@@ -114,14 +114,22 @@ def dr_rules(order):
     The rules a fault face is sampled with, by name, for a scheme of the given
     order (whose basis has the degree order - 1): Stroud's conical product with
     order + 1 points per direction, exact up to degree 2 * order + 1, and the
-    Dunavant and Witherden-Vincent rules exact up to degree 2 * order, two
-    degrees more than the mass matrix of a face needs.
+    Dunavant, Witherden-Vincent and fully symmetric rules (see symmetric) exact
+    up to degree 2 * order, two degrees more than the mass matrix of a face
+    needs. A family without such a rule for the order (Dunavant beyond order 9,
+    Witherden-Vincent beyond order 10) is left out.
     """
-    return {
-        "stroud": stroud(order + 1),
-        "dunavant": dunavant(2 * order),
-        "witherden_vincent": witherden_vincent(2 * order),
-    }
+    rules = {"stroud": stroud(order + 1)}
+    for name, family in (
+        ("dunavant", dunavant),
+        ("witherden_vincent", witherden_vincent),
+        ("symmetric", symmetric),
+    ):
+        try:
+            rules[name] = family(2 * order)
+        except ValueError:
+            pass
+    return rules
 
 
 if __name__ == "__main__":
