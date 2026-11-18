@@ -4,9 +4,13 @@ from abc import ABC
 class QuadRule(ABC):
     def find_best_rule(self, order):
         if hasattr(self, "data"):
-            available_orders = sorted(self.data.keys())
-            best_order = min(i for i in available_orders if i >= order)
-            return self.data[best_order]
+            available_orders = [i for i in sorted(self.data.keys()) if i >= order]
+            if not available_orders:
+                raise ValueError(
+                    f"{type(self).__name__} has no rule of degree {order} or more "
+                    f"(up to {max(self.data)})"
+                )
+            return self.data[available_orders[0]]
         else:
             return self.compute_nodes_and_weights(order)
 

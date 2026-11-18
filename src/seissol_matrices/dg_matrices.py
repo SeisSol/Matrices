@@ -6,6 +6,7 @@ import quad_rules.WitherdenVincentTet
 import quad_rules.JaskowiecSukumar
 import quad_rules.GaussJacobi
 import quad_rules.Quadrature
+from quad_rules.ConicalProduct import ConicalProduct
 
 
 from seissol_matrices import base
@@ -41,6 +42,19 @@ def operator_solve(matrix, rhs):
     """matrix^-1 rhs for an operator between polynomial spaces, with the entries
     where it vanishes set to zero (SOLVE_ZERO_TOLERANCE)."""
     return snap_zeros(np.linalg.solve(matrix, rhs), SOLVE_ZERO_TOLERANCE)
+
+
+def rule_finder(tabulated, dim):
+    """The rule of a tabulated family for a degree (its find_best_rule), or the
+    conical product rule of the dimension beyond the degrees of the family."""
+    largest = max(tabulated.data)
+
+    def find(degree):
+        if degree <= largest:
+            return tabulated.find_best_rule(degree)
+        return ConicalProduct(dim).find_best_rule(degree)
+
+    return find
 
 
 def face_to_face_parametrisation(x, side):
@@ -164,13 +178,13 @@ class dg_generator:
                 ]
             )
             self.face_generator = dg_generator(o, 2, family)
-            self.quadrule_finder = (
-                quad_rules.JaskowiecSukumar.JaskowiecSukumar().find_best_rule
+            self.quadrule_finder = rule_finder(
+                quad_rules.JaskowiecSukumar.JaskowiecSukumar(), 3
             )
         elif self.dim == 2:
             self.geometry = np.array([[0.0, 0.0], [1.0, 0.0], [0.0, 1.0]])
-            self.quadrule_finder = (
-                quad_rules.WitherdenVincentTri.WitherdenVincentTri().find_best_rule
+            self.quadrule_finder = rule_finder(
+                quad_rules.WitherdenVincentTri.WitherdenVincentTri(), 2
             )
         else:
             self.geometry = np.array([[0.0], [1.0]])
