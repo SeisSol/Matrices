@@ -25,6 +25,11 @@ def names(path):
     return [tensor["name"] for tensor in json_io.read_json(path)]
 
 
+def contents_of(path):
+    with open(path, "rb") as f:
+        return f.read()
+
+
 class test_seissol_directory(unittest.TestCase):
     def setUp(self):
         self.directory = tempfile.mkdtemp()
@@ -144,6 +149,37 @@ class test_seissol_directory(unittest.TestCase):
             "quadpoints", os.path.join(target, "dr_symmetric_matrices_2.json")
         )
         np.testing.assert_array_equal(symmetric, quad_points.symmetric(4).points())
+
+    def test_shared_files(self):
+        # the directory of the Dubiner basis takes the matrices of the equations
+        # and the sampling directions from the reference directory as they are
+        reference = os.path.join(self.directory, "reference")
+        os.makedirs(reference)
+        contents = {
+            "equation-elastic.json": b"[]\n",
+            "equation-acoustic.json.xz": b"\xfd7zXZ",
+            "sampling_directions.json": b"[1]\n",
+            "aderdg-2.xml": b"<matrices/>\n",
+        }
+        for name, content in contents.items():
+            with open(os.path.join(reference, name), "wb") as f:
+                f.write(content)
+        target = self.write("dubiner", [2], reference=reference)
+        for name, content in contents.items():
+            path = os.path.join(target, name)
+            if name.startswith("aderdg"):
+                self.assertNotEqual(contents_of(path), content)
+            else:
+                self.assertEqual(contents_of(path), content, name)
+        # another basis takes them from the directory of the Dubiner basis
+        other = self.write("bernstein", [2], reference=reference)
+        self.assertFalse(os.path.exists(os.path.join(other, "equation-elastic.json")))
+        # the reference directory itself
+        seissol_directory.write("dubiner", [2], reference, reference=reference)
+        self.assertEqual(
+            contents_of(os.path.join(reference, "equation-elastic.json")),
+            b"[]\n",
+        )
 
     def test_rules_of_an_order(self):
         # the Dunavant rules end at order 9

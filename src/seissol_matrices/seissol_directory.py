@@ -46,10 +46,15 @@ stp_N.json
 A reference directory of the same layout (SeisSol's) gives the points of a
 fault where it has the file of the rule and order, so that a fault keeps its
 points whatever the basis and whatever the rules of quad_points would choose.
+It also gives the files of the directory of the Dubiner basis that do not
+depend on the basis and that are not computed here (SHARED_FILES), so that the
+directory is complete for a build of SeisSol.
 """
 
+import glob
 import json
 import os
+import shutil
 import time
 
 import numpy as np
@@ -76,6 +81,11 @@ DR_RULES = ("stroud", "dunavant", "symmetric")
 #: The point sets of the plasticity and of the material (PLASTICITY_METHOD, and
 #: the points a material is sampled at).
 POINT_SETS = ("ip", "nb", "sq")
+
+#: The files of the directory of the Dubiner basis that do not depend on the
+#: basis and that are not computed here: the matrices of the equations and the
+#: directions an anisotropic material is sampled in.
+SHARED_FILES = ("equation-*.json", "sampling_directions.json")
 
 
 class given_rule(quad_points.quadrature):
@@ -254,6 +264,16 @@ def fault_rule(order, name, reference=None):
     return quad_points.dr_rules(order).get(name)
 
 
+def shared_files(reference):
+    """The paths of the files of SHARED_FILES in a reference directory, plain or
+    compressed with xz."""
+    paths = []
+    for pattern in SHARED_FILES:
+        for candidate in (pattern, pattern + ".xz"):
+            paths += sorted(glob.glob(os.path.join(reference, candidate)))
+    return paths
+
+
 def files(order, family, reference=None, dr_rules=DR_RULES):
     """The files of an order as (relative path, writer, tensors): writer(tensors(),
     path) writes one, so that the tensors of one file are computed at a time."""
@@ -299,8 +319,9 @@ def write(family, orders, directory, reference=None, compress=False, log=None):
     Writes the matrix directory of SeisSol for a basis family and orders into a
     directory (the directory itself for the Dubiner basis, the one of the basis
     in it otherwise), compressed with xz if asked, with the points of a fault
-    from a reference directory where it has them (see fault_rule). log(path,
-    seconds) hears of every file written.
+    from a reference directory where it has them (see fault_rule), and for the
+    Dubiner basis the files of SHARED_FILES copied from there as they are.
+    log(path, seconds) hears of every file written.
     """
     os.makedirs(os.path.join(directory, "nodal"), exist_ok=True)
     suffix = ".xz" if compress else ""
@@ -310,6 +331,14 @@ def write(family, orders, directory, reference=None, compress=False, log=None):
         json_io.write_file(vtkbase(max(8, max(orders) - 1)), path)
         if log is not None:
             log(path, time.time() - start)
+        for source in [] if reference is None else shared_files(reference):
+            start = time.time()
+            path = os.path.join(directory, os.path.basename(source))
+            if os.path.exists(path) and os.path.samefile(source, path):
+                continue
+            shutil.copyfile(source, path)
+            if log is not None:
+                log(path, time.time() - start)
     else:
         with open(os.path.join(directory, "basis.json"), "w") as f:
             json.dump(basis_functions.describe(family), f, indent=2)

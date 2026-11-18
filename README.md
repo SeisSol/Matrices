@@ -52,7 +52,10 @@ poetry run python -m seissol_matrices.generate seissol --basis bernstein --order
 ```
 
 `--reference-dir` takes the points and weights of a fault from the files there, so that a fault keeps its points;
-the other rules come from `quad_points`. `tools/compare_matrix_directories.py` compares two such directories file
+the other rules come from `quad_points`. For the Dubiner basis it also copies the files there that do not depend on
+the basis and are not computed here, the matrices of the equations and the sampling directions
+(`seissol_directory.SHARED_FILES`), so that a build of SeisSol can take the directory as it is, for instance one
+with the orders above 8 only. `tools/compare_matrix_directories.py` compares two such directories file
 by file: written for the orders 2 to 8, the three bases have the tensors of SeisSol's files, with the same zeros
 and values within 1e-13 (the Bernstein basis within 2e-11, the rounding of its files there), apart from tensors
 SeisSol does not read.
