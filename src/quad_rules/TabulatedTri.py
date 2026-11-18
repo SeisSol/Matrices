@@ -4,6 +4,7 @@ import re
 from decimal import Decimal, localcontext
 
 import numpy as np
+from scipy.spatial import cKDTree
 
 from quad_rules.QuadRule import QuadRule
 
@@ -55,11 +56,10 @@ def is_fully_symmetric(points, weights, tol=1e-12):
     i.e. whether every permutation maps each point onto a point with the same weight.
     """
     lam = barycentric(points)
+    tree = cKDTree(lam)
     for permutation in itertools.permutations(range(3)):
-        permuted = lam[:, list(permutation)]
-        distance = np.linalg.norm(permuted[:, None, :] - lam[None, :, :], axis=2)
-        partner = np.argmin(distance, axis=1)
-        if distance[np.arange(len(lam)), partner].max() > tol:
+        distance, partner = tree.query(lam[:, list(permutation)])
+        if distance.max() > tol:
             return False
         if np.abs(weights[partner] - weights).max() > tol:
             return False

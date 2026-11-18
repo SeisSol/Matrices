@@ -4,11 +4,13 @@ import math
 import unittest
 
 import numpy as np
+from scipy.spatial import cKDTree
 
 from quad_rules import Quadrature
 from quad_rules.SymmetricTri import MIN_BARYCENTRIC, SymmetricTri, orbit_barycentric
 from quad_rules.TabulatedTri import barycentric, is_fully_symmetric, read_rule
 from quad_rules.WitherdenVincentTri import WitherdenVincentTri
+from quad_rules.WorkuHickenZinggTri import WorkuHickenZinggTri
 from quad_rules.XiaoGimbutasTri import XiaoGimbutasTri
 
 UNIT_TRIANGLE = np.array([[0.0, 0.0], [1.0, 0.0], [0.0, 1.0]])
@@ -83,11 +85,21 @@ class test_xiao_gimbutas(tabulated_tri_tester, unittest.TestCase):
         cls.symmetric = True
 
 
+class test_worku_hicken_zingg(tabulated_tri_tester, unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.rule = WorkuHickenZinggTri()
+        cls.degrees = list(range(1, 43))
+        cls.symmetric = True
+
+
 class test_symmetric_selection(tabulated_tri_tester, unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.rule = SymmetricTri()
-        cls.degrees = [1, 2] + list(range(4, 21))
+        cls.degrees = (
+            list(range(1, 27)) + [28, 29, 30, 32, 34, 36, 37, 39] + list(range(41, 43))
+        )
         cls.symmetric = True
         cls.min_barycentric = MIN_BARYCENTRIC
 
@@ -96,13 +108,8 @@ class test_symmetric_selection(tabulated_tri_tester, unittest.TestCase):
         for degree, path in self.rule.files.items():
             points, weights = read_rule(path)
             ordered, ordered_weights = self.rule.data[degree]
-            distance = np.linalg.norm(points[:, None, :] - ordered[None, :, :], axis=2)
-            partner = np.argmin(distance, axis=1)
-            self.assertLess(
-                distance[np.arange(len(points)), partner].max(),
-                1e-13,
-                f"degree {degree}",
-            )
+            distance, partner = cKDTree(ordered).query(points)
+            self.assertLess(distance.max(), 1e-13, f"degree {degree}")
             self.assertEqual(
                 sorted(partner), list(range(len(points))), f"degree {degree}"
             )
@@ -116,7 +123,7 @@ class test_symmetric_selection(tabulated_tri_tester, unittest.TestCase):
         # the fewest points, and of those (up to 1e-6) the largest smallest
         # barycentric coordinate
         admissible = []
-        for family in [WitherdenVincentTri(), XiaoGimbutasTri()]:
+        for family in [WitherdenVincentTri(), XiaoGimbutasTri(), WorkuHickenZinggTri()]:
             for degree, (points, weights) in family.data.items():
                 smallest = barycentric(points).min()
                 if (
@@ -125,7 +132,7 @@ class test_symmetric_selection(tabulated_tri_tester, unittest.TestCase):
                     and is_fully_symmetric(points, weights)
                 ):
                     admissible.append((degree, points.shape[0], smallest))
-        for degree in range(21):
+        for degree in range(43):
             fewest = min(n for d, n, _ in admissible if d >= degree)
             inside = max(b for d, n, b in admissible if d >= degree and n == fewest)
             points, _ = self.rule.find_best_rule(degree)

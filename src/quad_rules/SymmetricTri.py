@@ -1,3 +1,4 @@
+import functools
 import itertools
 import os
 
@@ -11,13 +12,15 @@ MIN_BARYCENTRIC = 1e-3
 
 # For each degree, the fully symmetric rule with positive weights and all barycentric
 # coordinates above MIN_BARYCENTRIC that has the fewest points among the tabulated
-# families, and of those the one whose smallest barycentric coordinate is largest,
-# Witherden-Vincent where the two families differ by less than 1e-6 there
-# (a rule of a higher degree serves the degrees in between).
+# families, and of those the one whose smallest barycentric coordinate is largest; of
+# rules that differ there by less than 1e-6, the first family of Witherden-Vincent,
+# Xiao-Gimbutas and Worku-Hicken-Zingg (a rule of a higher degree serves the degrees
+# in between).
 # tests/test_tri_rules.py checks this choice against all families.
 RULES = [
     "witherden-vincent/witherden-vincent-n1-d1.txt",
     "witherden-vincent/witherden-vincent-n3-d2.txt",
+    "worku-hicken-zingg/worku-hicken-zingg-n6-d3.txt",
     "witherden-vincent/witherden-vincent-n6-d4.txt",
     "witherden-vincent/witherden-vincent-n7-d5.txt",
     "witherden-vincent/witherden-vincent-n12-d6.txt",
@@ -30,11 +33,27 @@ RULES = [
     "xiao-gimbutas/xiao-gimbutas-n37-d13.txt",
     "witherden-vincent/witherden-vincent-n42-d14.txt",
     "witherden-vincent/witherden-vincent-n49-d15.txt",
-    "xiao-gimbutas/xiao-gimbutas-n55-d16.txt",
+    "worku-hicken-zingg/worku-hicken-zingg-n55-d16.txt",
     "witherden-vincent/witherden-vincent-n60-d17.txt",
     "xiao-gimbutas/xiao-gimbutas-n67-d18.txt",
-    "witherden-vincent/witherden-vincent-n73-d19.txt",
+    "worku-hicken-zingg/worku-hicken-zingg-n73-d19.txt",
     "witherden-vincent/witherden-vincent-n79-d20.txt",
+    "xiao-gimbutas/xiao-gimbutas-n87-d21.txt",
+    "xiao-gimbutas/xiao-gimbutas-n96-d22.txt",
+    "worku-hicken-zingg/worku-hicken-zingg-n103-d23.txt",
+    "worku-hicken-zingg/worku-hicken-zingg-n111-d24.txt",
+    "worku-hicken-zingg/worku-hicken-zingg-n121-d25.txt",
+    "worku-hicken-zingg/worku-hicken-zingg-n130-d26.txt",
+    "worku-hicken-zingg/worku-hicken-zingg-n148-d28.txt",
+    "worku-hicken-zingg/worku-hicken-zingg-n159-d29.txt",
+    "worku-hicken-zingg/worku-hicken-zingg-n169-d30.txt",
+    "worku-hicken-zingg/worku-hicken-zingg-n192-d32.txt",
+    "worku-hicken-zingg/worku-hicken-zingg-n214-d34.txt",
+    "worku-hicken-zingg/worku-hicken-zingg-n240-d36.txt",
+    "worku-hicken-zingg/worku-hicken-zingg-n250-d37.txt",
+    "worku-hicken-zingg/worku-hicken-zingg-n277-d39.txt",
+    "worku-hicken-zingg/worku-hicken-zingg-n304-d41.txt",
+    "worku-hicken-zingg/worku-hicken-zingg-n321-d42.txt",
 ]
 
 # Orbits under the permutations of the vertices, as patterns of barycentric coordinates.
@@ -134,21 +153,32 @@ class SymmetricTri(QuadRule):
     """
 
     def __init__(self):
-        self.files = {}
-        self.orbits = {}
-        self.data = {}
-        for name in RULES:
-            path = os.path.join(DATA_DIRECTORY, name)
-            degree = int(FILENAME_PATTERN.match(os.path.basename(name))["degree"])
-            points, weights = read_rule(path)
-            lam = 0.5 * (points + 1.0)
-            barycentric = np.column_stack([1.0 - lam.sum(axis=1), lam])
-            # weights relative to the area
-            orbits = decompose(barycentric, 0.5 * weights)
-            barycentric, relative_weights = expand(orbits)
-            self.files[degree] = path
-            self.orbits[degree] = orbits
-            self.data[degree] = [
-                -1.0 + 2.0 * barycentric[:, 1:],
-                2.0 * relative_weights,
-            ]
+        files, orbits, data = _load()
+        self.files = dict(files)
+        self.orbits = dict(orbits)
+        self.data = dict(data)
+
+
+@functools.lru_cache(maxsize=None)
+def _load():
+    """The files, orbits and rules of RULES by degree, read once; the arrays of
+    the rules are read-only, since every instance shares them."""
+    files = {}
+    orbits = {}
+    data = {}
+    for name in RULES:
+        path = os.path.join(DATA_DIRECTORY, name)
+        degree = int(FILENAME_PATTERN.match(os.path.basename(name))["degree"])
+        points, weights = read_rule(path)
+        lam = 0.5 * (points + 1.0)
+        barycentric = np.column_stack([1.0 - lam.sum(axis=1), lam])
+        # weights relative to the area
+        rule_orbits = decompose(barycentric, 0.5 * weights)
+        barycentric, relative_weights = expand(rule_orbits)
+        files[degree] = path
+        orbits[degree] = rule_orbits
+        rule = [-1.0 + 2.0 * barycentric[:, 1:], 2.0 * relative_weights]
+        for array in rule:
+            array.flags.writeable = False
+        data[degree] = rule
+    return files, orbits, data

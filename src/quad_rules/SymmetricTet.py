@@ -1,3 +1,4 @@
+import functools
 import itertools
 import os
 
@@ -6,12 +7,17 @@ import numpy as np
 from quad_rules.QuadRule import QuadRule
 from quad_rules.TabulatedTet import DATA_DIRECTORY, FILENAME_PATTERN, read_rule
 
-# Smallest barycentric coordinate allowed for the points of a selected rule.
+# Smallest barycentric coordinate allowed for the points of a selected rule of a degree
+# up to MIN_BARYCENTRIC_UP_TO. Above, the rules of Worku, Hicken and Zingg are the only
+# fully symmetric ones here with positive weights and points inside, and most of them
+# come closer to the boundary than that (down to 8.8e-7 at degree 40): there every rule
+# with all points inside qualifies.
 MIN_BARYCENTRIC = 1e-3
+MIN_BARYCENTRIC_UP_TO = 21
 
-# For each degree, the fully symmetric rule with positive weights and all barycentric
-# coordinates above MIN_BARYCENTRIC that has the fewest points among the tabulated
-# families (a rule of a higher degree serves the degrees in between).
+# For each degree, the fully symmetric rule with positive weights and qualifying points
+# (see MIN_BARYCENTRIC) that has the fewest points among the tabulated families (a rule
+# of a higher degree serves the degrees in between).
 # tests/test_tet_rules.py checks this choice against all families.
 RULES = [
     "witherden-vincent/witherden-vincent-n1-d1.txt",
@@ -34,6 +40,25 @@ RULES = [
     "worku-hicken-zingg/worku-hicken-zingg-n408-d19.txt",
     "worku-hicken-zingg/worku-hicken-zingg-n469-d20.txt",
     "worku-hicken-zingg/worku-hicken-zingg-n540-d21.txt",
+    "worku-hicken-zingg/worku-hicken-zingg-n616-d22.txt",
+    "worku-hicken-zingg/worku-hicken-zingg-n706-d23.txt",
+    "worku-hicken-zingg/worku-hicken-zingg-n756-d24.txt",
+    "worku-hicken-zingg/worku-hicken-zingg-n904-d25.txt",
+    "worku-hicken-zingg/worku-hicken-zingg-n992-d26.txt",
+    "worku-hicken-zingg/worku-hicken-zingg-n1148-d27.txt",
+    "worku-hicken-zingg/worku-hicken-zingg-n1200-d28.txt",
+    "worku-hicken-zingg/worku-hicken-zingg-n1405-d29.txt",
+    "worku-hicken-zingg/worku-hicken-zingg-n1564-d30.txt",
+    "worku-hicken-zingg/worku-hicken-zingg-n1667-d31.txt",
+    "worku-hicken-zingg/worku-hicken-zingg-n1768-d32.txt",
+    "worku-hicken-zingg/worku-hicken-zingg-n1913-d33.txt",
+    "worku-hicken-zingg/worku-hicken-zingg-n2175-d34.txt",
+    "worku-hicken-zingg/worku-hicken-zingg-n2352-d35.txt",
+    "worku-hicken-zingg/worku-hicken-zingg-n2652-d36.txt",
+    "worku-hicken-zingg/worku-hicken-zingg-n2671-d37.txt",
+    "worku-hicken-zingg/worku-hicken-zingg-n3296-d38.txt",
+    "worku-hicken-zingg/worku-hicken-zingg-n3436-d39.txt",
+    "worku-hicken-zingg/worku-hicken-zingg-n3815-d40.txt",
 ]
 
 # Orbits under the permutations of the vertices, as patterns of barycentric coordinates.
@@ -136,30 +161,42 @@ def expand(orbits):
 
 class SymmetricTet(QuadRule):
     """
-    For each degree, the cheapest tabulated tetrahedral rule that is invariant under
-    all permutations of the vertices, has positive weights and keeps all barycentric
-    coordinates above MIN_BARYCENTRIC (see RULES).
+    For each degree up to 40, the cheapest tabulated tetrahedral rule that is invariant
+    under all permutations of the vertices, has positive weights and keeps all
+    barycentric coordinates above MIN_BARYCENTRIC, or inside the tetrahedron above
+    degree MIN_BARYCENTRIC_UP_TO (see RULES).
 
     The points are ordered by orbits as given by decompose() and orbit_barycentric(),
     which SeisSol reproduces for its plasticity points.
     """
 
     def __init__(self):
-        self.files = {}
-        self.orbits = {}
-        self.data = {}
-        for name in RULES:
-            path = os.path.join(DATA_DIRECTORY, name)
-            degree = int(FILENAME_PATTERN.match(os.path.basename(name))["degree"])
-            points, weights = read_rule(path)
-            lam = 0.5 * (points + 1.0)
-            barycentric = np.column_stack([1.0 - lam.sum(axis=1), lam])
-            # weights relative to the volume
-            orbits = decompose(barycentric, 0.75 * weights)
-            barycentric, relative_weights = expand(orbits)
-            self.files[degree] = path
-            self.orbits[degree] = orbits
-            self.data[degree] = [
-                -1.0 + 2.0 * barycentric[:, 1:],
-                4.0 / 3.0 * relative_weights,
-            ]
+        files, orbits, data = _load()
+        self.files = dict(files)
+        self.orbits = dict(orbits)
+        self.data = dict(data)
+
+
+@functools.lru_cache(maxsize=None)
+def _load():
+    """The files, orbits and rules of RULES by degree, read once; the arrays of
+    the rules are read-only, since every instance shares them."""
+    files = {}
+    orbits = {}
+    data = {}
+    for name in RULES:
+        path = os.path.join(DATA_DIRECTORY, name)
+        degree = int(FILENAME_PATTERN.match(os.path.basename(name))["degree"])
+        points, weights = read_rule(path)
+        lam = 0.5 * (points + 1.0)
+        barycentric = np.column_stack([1.0 - lam.sum(axis=1), lam])
+        # weights relative to the volume
+        rule_orbits = decompose(barycentric, 0.75 * weights)
+        barycentric, relative_weights = expand(rule_orbits)
+        files[degree] = path
+        orbits[degree] = rule_orbits
+        rule = [-1.0 + 2.0 * barycentric[:, 1:], 4.0 / 3.0 * relative_weights]
+        for array in rule:
+            array.flags.writeable = False
+        data[degree] = rule
+    return files, orbits, data
