@@ -111,6 +111,30 @@ class test_degrees_and_basis(unittest.TestCase):
         finally:
             shutil.rmtree(directory)
 
+    def test_orders(self):
+        # the orders of a basis, and a selection of them
+        self.assertEqual(generate.parse_orders("2-4,9,12"), [2, 3, 4, 9, 12])
+        self.assertEqual(list(generate.SUPPORTED_ORDERS), list(range(2, 21)))
+        directory = tempfile.mkdtemp()
+        try:
+            with self.assertRaises(SystemExit):
+                generate.main(["ader", "--orders", "21", "--output-dir", directory])
+            # the forms of the Bernstein basis with a material basis are solved in
+            # double, which holds up to order 10
+            with self.assertRaises(ValueError):
+                generate.main(
+                    ["ader", "2", "--basis", "bernstein", "--orders", "11"]
+                    + ["--output-dir", directory]
+                )
+            os.remove(os.path.join(directory, "basis.json"))
+            generate.main(["ader", "--orders", "3", "--output-dir", directory])
+            self.assertEqual(
+                sorted(os.listdir(directory)), ["basis.json", "linear-ader-3.json"]
+            )
+            self.assertEqual(generate.ORDERS, range(2, 21))
+        finally:
+            shutil.rmtree(directory)
+
     def test_generate(self):
         # the modes basis, faces, degrees and bernstein write what they say, for a
         # reduced set of orders

@@ -46,6 +46,10 @@ class test_bernstein_matrices(unittest.TestCase):
                     self.assertEqual(
                         len(entries), 2 * lower.number_of_basis_functions()
                     )
+                    # the -m entry reads c_(b + e_0), which has the position of b
+                    for (row, column), value in entries.items():
+                        if value < 0:
+                            self.assertEqual(row, column, (dim, degree, k))
                     np.testing.assert_allclose(
                         lower.eval_all(points) @ (D @ c),
                         upper.eval_diff_all(points, k) @ c,
@@ -59,6 +63,14 @@ class test_bernstein_matrices(unittest.TestCase):
                 upper, lower = bernstein(dim, degree), bernstein(dim, degree - 1)
                 E = bernstein_matrices.elevation(degree, dim)
                 np.testing.assert_allclose(E.sum(axis=1), 1.0, rtol=0, atol=1e-15)
+                # the term of a_0 reads c_(a - e_0) at the position of a: the rows
+                # with a_0 > 0 lead, each with a_0 / m on the diagonal
+                count = lower.number_of_basis_functions()
+                for row in range(E.shape[0]):
+                    a0 = upper.multi_index(row)[0]
+                    self.assertEqual(a0 > 0, row < count, (dim, degree, row))
+                    if a0 > 0:
+                        self.assertEqual(E[row, row], a0 / degree)
                 points = random_points(self.rng, dim, 9)
                 c = self.rng.standard_normal(lower.number_of_basis_functions())
                 np.testing.assert_allclose(

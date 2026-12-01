@@ -1,21 +1,20 @@
 #!/usr/bin/env python3
 
 import numpy as np
-import os
 import quad_rules.Quadrature
 import quad_rules.SymmetricTet
-from seissol_matrices import basis_functions, dg_matrices, json_io
+from seissol_matrices import (
+    basis_functions,
+    bernstein_exact,
+    dg_matrices,
+    json_io,
+    nodal_points,
+)
 from seissol_matrices.plasticity import stroud
 
 UNIT_TETRAHEDRON = np.array(
     [[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]]
 )
-
-
-def parse_nodes(filename):
-    with open(filename) as f:
-        lines = [[float(e) for e in l.rstrip().split()] for l in f]
-        return np.array(lines)
 
 
 class PlasticityGenerator:
@@ -36,23 +35,27 @@ class PlasticityGenerator:
              3 * (order - 1), so that the projection of a source quadratic in the
              state is exact, and at least up to the degree of ip, 2 * order + 1,
              which is the higher one below order 4
+        qp:  the same for the square of a polynomial of degree order, i.e. up to
+             degree 2 * order: the error of the scheme leads with such a
+             polynomial, so that the norm of an error is exact for its leading
+             part, and a projection exact up to degree order + 1
         """
-        assert mode in ["ip", "sq", "sq3"]
+        assert mode in ["ip", "sq", "sq3", "qp"]
         if mode == "ip":
             return stroud.stroud(self.order + 1)
         if mode == "sq":
             degree = 2 * (self.order - 1)
+        elif mode == "qp":
+            degree = 2 * self.order
         else:
             degree = max(3 * (self.order - 1), 2 * self.order + 1)
         points, weights = quad_rules.SymmetricTet.SymmetricTet().find_best_rule(degree)
         return quad_rules.Quadrature.transform(points, weights, UNIT_TETRAHEDRON)
 
     def nodes(self, mode):
-        assert mode in ["ip", "nb", "sq", "sq3"]
+        assert mode in ["ip", "nb", "sq", "sq3", "qp"]
         if mode == "nb":
-            nodes = parse_nodes(
-                f"{os.path.dirname(__file__)}/plasticity/nb_{self.order}.txt"
-            )
+            nodes = nodal_points.tetrahedron(self.order - 1)
         else:
             nodes, _ = self.quadrature_rule(mode)
 
@@ -81,18 +84,27 @@ class PlasticityGenerator:
         """
         scheme = degree is None or degree == self.order - 1
         vandermonde = self.generate_Vandermonde(mode, degree)
+        exact = self.dg3_generator.exact()
         if mode == "nb":
             if not scheme:
                 raise ValueError(
                     "the nodal points are unisolvent for the degree of the scheme alone"
                 )
-            return np.linalg.solve(vandermonde, np.eye(vandermonde.shape[0]))
+            identity = np.eye(vandermonde.shape[0])
+            if exact:
+                return bernstein_exact.solve(vandermonde, identity)
+            return np.linalg.solve(vandermonde, identity)
+        _, weights = self.quadrature_rule(mode)
+        moments = vandermonde.T * weights[None, :]
+        if exact:
+            return bernstein_exact.apply_inverse_mass(
+                self.order - 1 if scheme else degree, 3, moments
+            )
         if scheme:
             mass = self.dg3_generator.mass_matrix()
         else:
             mass = dg_matrices.dg_generator(degree + 1, 3, self.family).mass_matrix()
-        _, weights = self.quadrature_rule(mode)
-        return np.linalg.solve(mass, vandermonde.T * weights[None, :])
+        return np.linalg.solve(mass, moments)
 
 
 if __name__ == "__main__":

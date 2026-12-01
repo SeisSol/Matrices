@@ -21,6 +21,7 @@ The values are converted in decimal arithmetic and rounded to double once.
 | --------- | ------- | --------------- | ------ | ------- |
 | `witherden-vincent` | 1–20 (without 3) | yes | Witherden, Vincent (2015), via PyFR | BSD 3-Clause (PyFR) |
 | `xiao-gimbutas` | 1–30 | yes | Xiao, Gimbutas (2010), via quadraturerules.org | CC BY 4.0 |
+| `worku-hicken-zingg` | 1–42 | yes | Worku, Hicken, Zingg (2024), via SummationByParts.jl | MIT |
 
 All rules have positive weights.
 All points lie inside the triangle, except for three points of the Witherden–Vincent rule of degree 16,
@@ -28,8 +29,8 @@ which lie on its edges.
 
 ## Selection of symmetric rules
 
-`quad_rules.SymmetricTri` picks, for each degree, the rule with the fewest points among the families above
-that is invariant under all permutations of the vertices, has positive weights and keeps all barycentric
+`quad_rules.SymmetricTri` picks, for each degree up to 42, the rule with the fewest points among the families
+above that is invariant under all permutations of the vertices, has positive weights and keeps all barycentric
 coordinates above 1e-3, and of those the one whose smallest barycentric coordinate is largest
 (the table `RULES` there; `tests/test_tri_rules.py` checks the choice).
 It returns the points ordered by orbits of the vertex permutations.

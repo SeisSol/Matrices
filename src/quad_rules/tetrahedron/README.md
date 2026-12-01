@@ -24,12 +24,15 @@ on the reference tetrahedron (-1, -1, -1), (1, -1, -1), (-1, 1, -1), (-1, -1, 1)
 | `jaskowiec-sukumar-symmetric` | 1–20 | yes | Jaśkowiec, Sukumar (2021), via modepy | CC BY 4.0 |
 | `reduced-symmetric` | 12, 14 | yes | computed for SeisSol from the Jaśkowiec–Sukumar rules | CC BY 4.0 (adapted) |
 | `orbit-search` | 9, 10 | yes | computed for SeisSol by a search over orbit structures | BSD 3-Clause (this repository) |
-| `worku-hicken-zingg` | 1–21 | yes | Worku, Hicken, Zingg (2024), via SummationByParts.jl | MIT |
+| `worku-hicken-zingg` | 1–40 | yes | Worku, Hicken, Zingg (2024), via SummationByParts.jl | MIT |
 
 ## Selection of symmetric rules
 
 `quad_rules.SymmetricTet` picks, for each degree, the rule with the fewest points among the families above
 that is invariant under all permutations of the vertices, has positive weights and keeps all barycentric
 coordinates above 1e-3 (the table `RULES` there; `tests/test_tet_rules.py` checks that it is the cheapest).
+Above degree 21 the Worku–Hicken–Zingg rules are the only ones of that kind here, and most of them come closer
+to the boundary than 1e-3 (down to 8.8e-7 at degree 40); there it takes the cheapest rule whose points are
+inside the tetrahedron, which is the one of the degree itself.
 It returns the points ordered by orbits of the vertex permutations, an order that SeisSol reproduces for its
 plasticity points.

@@ -408,33 +408,44 @@ class NormalizedDubinerGenerator3D(_Normalized, BasisFunctionGenerator3D):
 def bernstein_indices(degree, dim):
     """
     The multi-indices (a_1, ..., a_dim) of the Bernstein polynomials of a degree,
-    in the order of the basis: a_dim varies slowest and a_1 fastest. The index of
-    the vertex at the origin, a_0 = degree - a_1 - ... - a_dim, is implied.
+    in the order of the basis: by a_1 + ... + a_dim, and within the same sum with
+    a_dim varying slowest and a_1 fastest. The index of the vertex at the origin,
+    a_0 = degree - a_1 - ... - a_dim, is implied.
 
-    With this order, raising one a_k by one (or lowering a_0) shifts a run of
-    consecutive indices by a fixed offset.
+    A multi-index (a_1, ..., a_dim) thus has the same position in every degree it
+    occurs in: the indices of a degree lead those of every higher degree, and
+    b + e_0 has the position of b, which puts the term of a_0 of the derivative,
+    the elevation and its transpose on the diagonal.
     """
 
-    def at_most(total, count):
-        if count == 0:
-            return [()]
+    def exactly(total, count):
+        if count == 1:
+            return [(total,)]
         return [
             rest + (last,)
             for last in range(total + 1)
-            for rest in at_most(total - last, count - 1)
+            for rest in exactly(total - last, count - 1)
         ]
 
-    return at_most(degree, dim)
+    return [a for total in range(degree + 1) for a in exactly(total, dim)]
+
+
+#: A barycentric coordinate at most this far from zero is zero: the rounding of
+#: 1 - x_1 - ... - x_dim for a point on a face (four units in the last place of 1).
+BARYCENTRIC_ROUNDING = 4 * np.finfo(float).eps
 
 
 def barycentric(x, dim):
     """The barycentric coordinates (l_0, ..., l_dim) of the points x on the
-    reference element, l_k = x[k - 1] for k > 0."""
+    reference element, l_k = x[k - 1] for k > 0, with those within rounding of
+    zero set to zero (BARYCENTRIC_ROUNDING), so that a Bernstein polynomial that
+    vanishes on a face vanishes at the points given there."""
     if dim == 1:
         coordinates = [np.asarray(x, dtype=float)]
     else:
         coordinates = [np.asarray(x[k], dtype=float) for k in range(dim)]
-    return [1.0 - sum(coordinates)] + coordinates
+    lam = [1.0 - sum(coordinates)] + coordinates
+    return [np.where(np.abs(l) > BARYCENTRIC_ROUNDING, l, 0.0) for l in lam]
 
 
 class BernsteinGenerator(BasisFunctionGenerator):
@@ -560,8 +571,9 @@ def describe(family):
         mass = "dense"
     if family == "bernstein":
         ordering = (
-            "multi-indices (a_1, ..., a_dim) of the degree, a_dim slowest and a_1 "
-            "fastest, a_0 = degree - a_1 - ... - a_dim at the vertex at the origin"
+            "multi-indices (a_1, ..., a_dim) of the degree by a_1 + ... + a_dim, "
+            "within the same sum a_dim slowest and a_1 fastest, "
+            "a_0 = degree - a_1 - ... - a_dim at the vertex at the origin"
         )
     else:
         ordering = (

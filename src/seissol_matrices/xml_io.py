@@ -1,11 +1,16 @@
-import numpy as np
-import xml.etree.ElementTree as ET
-import xml.dom.minidom as md
+import lzma
 import os
+import xml.dom.minidom as md
+import xml.etree.ElementTree as ET
+
+import numpy as np
+
+from seissol_matrices import json_io
 
 
 def read_xml(filename):
-    with open(filename, "r") as f:
+    opener = lzma.open if filename.endswith(".xz") else open
+    with opener(filename, "rt") as f:
         lines = f.readlines()
     file_txt = " ".join([line for line in lines])
     tree = ET.ElementTree(ET.fromstring(file_txt))
@@ -58,6 +63,32 @@ def write_matrix(matrix, matrixname, filename):
                     },
                 )
     write_xml(root, filename)
+
+
+def write_file(matrices, filename):
+    """Writes the matrices {name: array} as the only content of a file, in the
+    layout write_matrix gives a new file (from the entries above 1e-14, by rows),
+    in one pass and compressed with xz where the name of the file ends with
+    .xz."""
+    with json_io.open_text(filename, json_io.count_entries(matrices)) as f:
+        f.write('<?xml version="1.0" ?>\n<matrices>\n')
+        for name, matrix in matrices.items():
+            matrix = np.asarray(matrix, dtype=float)
+            rows, columns = matrix.shape
+            head = f'\t<matrix name="{name}" columns="{columns}" rows="{rows}"'
+            r, c = np.nonzero(np.abs(matrix) > 1e-14)
+            if r.size == 0:
+                f.write(head + "/>\n")
+                continue
+            f.write(head + ">\n")
+            f.write(
+                "".join(
+                    f'\t\t<entry column="{j + 1}" row="{i + 1}" value="{repr(v)}"/>\n'
+                    for i, j, v in zip(r.tolist(), c.tolist(), matrix[r, c].tolist())
+                )
+            )
+            f.write("\t</matrix>\n")
+        f.write("</matrices>\n\n")
 
 
 def read_matrix(matrixname, filename):

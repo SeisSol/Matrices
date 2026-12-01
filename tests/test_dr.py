@@ -82,8 +82,19 @@ class test_dr_7(abstract_tester, helper.helper):
 
 
 class test_dr_rules(unittest.TestCase):
+    def test_rules_of_an_order(self):
+        # Dunavant up to order 9, Witherden-Vincent up to order 10
+        for order in range(2, 21):
+            names = sorted(quad_points.dr_rules(order))
+            expected = ["stroud", "symmetric"]
+            if order <= 10:
+                expected.append("witherden_vincent")
+            if order <= 9:
+                expected.append("dunavant")
+            self.assertEqual(names, sorted(expected), f"order {order}")
+
     def test_exact_positive_inside(self):
-        for order in range(2, 9):
+        for order in range(2, 21):
             for name, rule in quad_points.dr_rules(order).items():
                 degree = 2 * order + 1 if name == "stroud" else 2 * order
                 x, y = rule.points().T
