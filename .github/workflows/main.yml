@@ -35,7 +35,7 @@ jobs:
           echo "COVERAGE=${cov:0:-1}" >> $GITHUB_ENV
 
       - name: Create Awesome Badge
-        uses: schneegans/dynamic-badges-action@v1.6.0
+        uses: schneegans/dynamic-badges-action@v1.9.0
         with:
           auth: ${{ secrets.SEISSOL_MATRICES_GIST }}
           gistID: b9c4e4cac4b1c91e4645e5a319e18c9a
